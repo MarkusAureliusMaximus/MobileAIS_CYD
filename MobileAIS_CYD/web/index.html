@@ -1,0 +1,124 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>MobileAIS</title>
+<style>body{font-family:system-ui,sans-serif;background:#0b1320;color:#e8eef7;margin:0;padding:10px;max-width:760px}
+h1{font-size:19px;color:#3ff;margin:4px 0}.top{display:flex;justify-content:space-between;align-items:center}
+.tabs button{background:#16213a;margin:2px}.tabs button.on{background:#3ff;color:#000}
+.card{background:#16213a;border-radius:10px;padding:10px;margin:8px 0}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:5px 4px;border-bottom:1px solid #243150;text-align:left}
+button,a.b{background:#1f6feb;color:#fff;border:0;border-radius:8px;padding:7px 11px;font-size:14px;text-decoration:none;display:inline-block}
+button.g{background:#334}button.r{background:#a33}button.m{background:#b00;font-weight:bold}
+input{padding:8px;border-radius:6px;border:1px solid #445;background:#0b1320;color:#fff;width:100%;box-sizing:border-box}
+pre{background:#050a12;padding:8px;border-radius:8px;overflow-x:auto;font-size:12px;max-height:420px}
+.muted{color:#8899aa;font-size:13px}.bar{height:8px;background:#3ff;border-radius:4px}.k{color:#9ab}</style></head><body>
+<div class="top"><h1>MobileAIS logger</h1><button class="m" onclick="mark()">MARK</button></div>
+<div class="muted" id="hd"></div>
+<div class="tabs"><button onclick="tab('run')" id="t_run">Run</button><button onclick="tab('ships')" id="t_ships">Ships</button><button onclick="tab('map')" id="t_map">Map</button><button onclick="tab('ping')" id="t_ping">PING</button><button onclick="tab('logs')" id="t_logs">Past runs</button><button onclick="tab('wifi')" id="t_wifi">Wi-Fi</button></div>
+<div id="p_run"><div class="card" id="pet"></div><div class="card"><table id="run"></table></div><div class="card"><b>Message types</b><table id="types"></table></div></div>
+<div id="p_ships" style="display:none"><div class="card">Sort: <button class="g" onclick="ss=0;ships()">recent</button> <button class="g" onclick="ss=1;ships()">messages</button> <button class="g" onclick="ss=2;ships()">range</button>
+<table id="ships"></table></div></div>
+<div id="p_logs" style="display:none"><div class="card"><div class="muted" id="scan"></div><table id="logs"></table></div>
+<div class="card" id="lsum" style="display:none"></div><pre id="raw" style="display:none"></pre></div>
+<div id="p_map" style="display:none"><div class="card"><canvas id="cv" width="640" height="460" style="width:100%;background:#060a18;border-radius:8px"></canvas>
+<div><button class="g" onclick="mv=(mv+1)%3;drawMap()">View: <span id="mvn">cover</span></button> <button class="g" onclick="mz=Math.max(0,(mz<0?zi():mz)-1);drawMap()">+</button> <button class="g" onclick="mz=Math.min(8,(mz<0?zi():mz)+1);drawMap()">-</button> <button class="g" onclick="mz=-1;drawMap()">Auto</button> <span class="muted" id="mi"></span></div></div>
+<div class="card"><b>Best spots</b> <span class="muted" id="cur"></span><table id="spots"></table>
+<p><a class="b" href="/file?name=spots.csv">spots.csv</a> <a class="b" href="/file?name=tracks/spots.gpx">spots.gpx</a></p></div>
+<div class="card"><b>GPX tracks</b> <span class="muted" id="gpx"></span><table id="trk"></table></div></div>
+<div id="p_ping" style="display:none"><div class="card" style="padding:4px"><iframe id="pf" style="width:100%;height:1150px;border:0;border-radius:8px" title="PING"></iframe><a class="b" href="/ping" target="_blank">Open PING full screen (games for a laptop)</a></div><div class="card" id="pet2"></div><div class="card"><b>Badges</b> <span class="muted" id="bn"></span><table id="bdg"></table></div>
+<div class="card"><b>Travel diary</b> <a class="b" href="/file?name=diary.csv">diary.csv</a><table id="dia"></table></div></div>
+<div id="p_wifi" style="display:none"><div class="card"><b>AIS server</b> <span id="fsb"></span><div class="muted" id="fs"></div>
+<p><input id="fh" placeholder="host or IP" style="width:14em"> : <input id="fp" placeholder="port" style="width:6em"></p>
+<label class="muted"><input type="checkbox" id="fo" style="width:auto"> forward every NMEA line to this server while on Wi-Fi</label><br>
+<label class="muted"><input type="checkbox" id="fr" style="width:auto"> pass the server's replies to the radio (as the old logger did)</label>
+<p><button onclick="fsave()">Save server</button> <span class="muted" id="fm"></span></p></div>
+<div class="card"><div id="ws"></div>
+<p><button onclick="scan()">Scan</button> <button class="g" id="tog" onclick="tog()">...</button></p><table id="nets"></table></div>
+<div class="card" id="cf" style="display:none"><b id="cs"></b><p><input id="pw" type="password" placeholder="password" autocomplete="off"></p>
+<label class="muted"><input type="checkbox" style="width:auto" onchange="pw.type=this.checked?'text':'password'"> show password</label>
+<p><button onclick="conn()">Connect</button> <button class="g" onclick="cf.style.display='none'">Cancel</button></p></div>
+<div class="card"><b>Saved networks</b><table id="sv"></table></div></div>
+<script>
+let cur='run',sel='',on=false,ss=0;
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const hms=s=>{s=Math.round(s);return Math.floor(s/3600)+':'+String(Math.floor(s/60)%60).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+const mb=b=>b>=1073741824?(b/1073741824).toFixed(1)+' GB':(b/1048576).toFixed(2)+' MB';
+const pct=(a,b)=>b?(100*a/b).toFixed(1)+'%':'-';
+const row=(k,v)=>`<tr><td class="k">${k}</td><td>${v}</td></tr>`;
+const J=async u=>(await fetch(u)).json();
+async function post(u,d){return fetch(u,{method:'POST',body:new URLSearchParams(d||{})})}
+function tab(t){cur=t;if(t=='ping'&&!$('pf').src)$('pf').src='/ping';for(const n of['run','ships','map','ping','logs','wifi']){$('p_'+n).style.display=n==t?'':'none';$('t_'+n).className=n==t?'on':''}refresh()}
+function rangeTxt(s){return s.own_valid?`${s.max_range} NM (MMSI ${s.max_range_mmsi}) &middot; last ${s.last_range} NM`:'no own position from the radio (GGA/RMC)'}
+function sumRows(s){return row('AIS sentences',`${s.vdm} &middot; messages ${s.msgs}`)+row('Valid / bad',`${s.valid} / ${s.bad} (${pct(s.bad,s.valid+s.bad)} bad)`)
+ +row('Logged time',hms(s.active_s))+row('Msgs/min avg / peak',`${s.avg_min} / ${s.peak_min}`)+row('Vessels (unique MMSI)',s.unique)
+ +row('Channel A / B',`${s.cha} / ${s.chb} (${pct(s.cha,s.cha+s.chb)} A)`)+row('Max range',rangeTxt(s))
+ +row('Outliers ignored',`${s.range_rejected} over 200 NM, ${s.range_unconfirmed} unconfirmed`)
+ +row('Date from',['not set','radio GPS','AIS base stations (GPS no fix)'][s.date_src||0]+(s.roll_weeks?` &middot; rollover corrected +${s.roll_weeks} weeks`:''))+row('Sessions / marks',`${s.sessions} / ${s.marks}`)}
+function typeRows(t){const m=Math.max(1,...t.map(x=>x[2]));return t.sort((a,b)=>b[2]-a[2]).map(x=>`<tr><td>${x[0]}</td><td>${esc(x[1])}</td><td>${x[2]}</td><td style="width:40%"><div class="bar" style="width:${100*x[2]/m}%"></div></td></tr>`).join('')}
+async function run(){const j=await J('/api/run');const s=j.sum;
+ $('hd').innerHTML=`${esc(j.time)} &middot; SD ${j.sd_ok?esc(j.file)+' '+mb(j.file_bytes)+' &middot; free '+mb(j.sd_free):'<b style="color:#f55">NO CARD</b>'} &middot; GPS ${j.gps?j.lat.toFixed(5)+', '+j.lon.toFixed(5):'no fix'}${j.clock_src==1&&j.roll_weeks?` &middot; <b style="color:#ec0">GPS date corrected (+${j.roll_weeks} weeks)</b>`:j.clock_src==2?' &middot; <b style="color:#ec0">clock from AIS base stations (GPS no fix)</b>':''}`;
+ if(cur!='run')return;
+ if(j.pet){const p=j.pet,fx={'happy':'(^o^)','eating':'(o.o)~nom','excited':'(*o*)!','WHOA':'(O_O)!!','level up!':'\\(^o^)/','evolving!':'*(^_^)*','giggly':'(^-^)','hungry':'(._.)','bored':'(-_-)','sleepy':'(=_=)','asleep':'(-.-)zz','sick':'(x_x)','grumpy':'(>_<)'}[p.mood]||'(o_o)';
+  const b=(l,v,c)=>`<span class="muted">${l}</span> <span style="display:inline-block;width:60px;height:7px;background:#333;vertical-align:middle"><span style="display:block;height:7px;width:${v}%;background:${v<25?'#e33':c}"></span></span> `;
+  $('pet').innerHTML=`<b style="font-size:1.2em">${fx}</b> <b>${esc(p.name)}</b> the ${esc(p.stage)} &middot; Lv ${p.level} &middot; <i>${esc(p.mood)}</i>${p.says?` &middot; &ldquo;${esc(p.says)}&rdquo;`:''}<br>`+b('food',p.food,'#f92')+b('joy',p.joy,'#f8a')+b('energy',p.energy,'#3c3')+`<span class="muted">ate ${p.packets} packets &middot; met ${p.ships} ships${p.best>0?' &middot; best '+p.best+' NM':''}</span>`}
+ $('run').innerHTML=row('Run started',esc(j.start))+row('Running',hms(j.uptime_s))+row('Msgs/min now / avg / peak',`<b>${j.per_min}</b> / ${j.avg_min} / ${j.peak_min}`)+row('AIS server',fwdTxt(j.fwd))+sumRows(s)+row('Baud',j.baud);
+ $('types').innerHTML=typeRows(s.types)}
+async function ships(){const j=await J('/api/vessels?sort='+ss);
+ $('ships').innerHTML='<tr><th>MMSI</th><th>Name</th><th>Msgs</th><th>Range</th><th>Last</th><th>Types</th></tr>'+j.vessels.map(v=>`<tr><td>${v.mmsi}</td><td>${esc(v.name)}</td><td>${v.count}</td><td>${v.range_ok?v.range.toFixed(1)+' NM':(v.range>0?'('+v.range.toFixed(1)+')':'-')}</td><td>${hms(v.age_s)}</td><td class="muted">${v.types}</td></tr>`).join('')}
+async function logs(){const j=await J('/api/logs');$('scan').textContent='Summary scanner: '+j.scan;
+ $('logs').innerHTML='<tr><th>File</th><th>Date</th><th>Size</th><th>Summary</th><th></th></tr>'+j.logs.map(l=>`<tr><td>${esc(l.name)}</td><td>${l.date}</td><td>${mb(l.size)}</td><td class="muted">${l.has_sum?`${l.unique} ships &middot; ${hms(l.active_s)} &middot; ${l.max_range>0?l.max_range+' NM':'no fix'}`+(l.covered<l.size?' (partial)':''):'pending'}</td>
+ <td><button class="g" onclick='sum(${JSON.stringify(l.name)})'>Summary</button> <button class="g" onclick='raw(${JSON.stringify(l.name)},"head")'>Head</button> <button class="g" onclick='raw(${JSON.stringify(l.name)},"tail")'>Tail</button> <a class="b" href="/download?name=${encodeURIComponent(l.name)}">Download</a></td></tr>`).join('')}
+async function sum(n){const j=await J('/api/log?name='+encodeURIComponent(n));const c=$('lsum');c.style.display='';
+ c.innerHTML=j.ok?`<b>${esc(n)}</b> <span class="muted">summarized ${mb(j.covered)} of ${mb(j.size)}</span><table>${sumRows(j.sum)}</table><b>Message types</b><table>${typeRows(j.sum.types)}</table>`:`<b>${esc(n)}</b>: summary not ready yet (scanner: ${esc(j.scan)})`}
+async function raw(n,w){const t=await (await fetch(`/api/raw?name=${encodeURIComponent(n)}&from=${w}&bytes=6000`)).text();const r=$('raw');r.style.display='';r.textContent=t}
+function bars(n){return [1,2,3,4].map(i=>`<span style="color:${i<=n?'#3f3':'#444'}">&#9608;</span>`).join('')}
+let fset=false;
+function fwdTxt(f){if(!f)return'';const c=f.state=='connected'?'#3f3':(f.state=='off'||f.state=='no Wi-Fi'?'#888':'#ec0');
+ return `<b style="color:${c}">${esc(f.state)}</b> ${esc(f.host)}:${f.port}`+(f.state=='connected'?` &middot; up ${hms(f.up_s)}`:'')+` &middot; sent ${mb(f.bytes)} (${f.lines} lines${f.last_send_s>=0?', last '+f.last_send_s+' s ago':''}) &middot; dropped ${f.dropped} &middot; queued ${f.queued} B &middot; connects ${f.connects}`+(f.err&&f.err!='-'?` &middot; last error: ${esc(f.err)}`:'')}
+async function fsave(){const r=await post('/api/fwd',{host:$('fh').value,port:$('fp').value,on:$('fo').checked?1:0,rx:$('fr').checked?1:0});$('fm').textContent=r.ok?'saved':await r.text();setTimeout(wifi,800)}
+async function wifi(){const j=await J('/api/status');on=j.wifi.enabled;
+ if(j.fwd){$('fs').innerHTML=fwdTxt(j.fwd);if(!fset){fset=true;$('fh').value=j.fwd.host;$('fp').value=j.fwd.port;$('fo').checked=!!j.fwd.on;$('fr').checked=!!j.fwd.rx}}$('tog').textContent=on?'Turn Wi-Fi off':'Turn Wi-Fi on';
+ let w=esc(j.wifi.status);if(j.wifi.sta)w+=`<br>Network: <b>${esc(j.wifi.ssid)}</b> ${j.wifi.ip} (${j.wifi.rssi} dBm)`;
+ if(j.wifi.ap)w+=`<br>Logger AP: <b>${esc(j.wifi.ap_ssid)}</b> at ${j.wifi.ap_ip}`;
+ w+=`<br><span class="muted">NMEA TCP feed: port ${j.wifi.tcp_port}, ${j.wifi.tcp_clients} client(s) &middot; web login ${j.web_login?'on':'off'}</span>`;$('ws').innerHTML=w;
+ $('sv').innerHTML=j.wifi.saved.length?j.wifi.saved.map(s=>`<tr><td>${esc(s)}</td><td style="text-align:right"><button onclick='use(${JSON.stringify(s)},true)'>Connect</button> <button class="r" onclick='forget(${JSON.stringify(s)})'>Forget</button></td></tr>`).join(''):'<tr><td class="muted">none yet</td></tr>'}
+async function nets(){const j=await J('/api/scan');if(j.scanning){$('nets').innerHTML='<tr><td>scanning...</td></tr>';setTimeout(nets,1000);return}
+ $('nets').innerHTML=j.networks.map(n=>`<tr onclick='use(${JSON.stringify(n.ssid)},${n.saved||!n.secure})' style="cursor:pointer"><td>${n.secure?'&#128274;':''} ${esc(n.ssid)}${n.saved?' <span class="muted">(saved)</span>':''}</td><td>${bars(n.bars)}</td><td class="muted">${n.rssi} dBm</td></tr>`).join('')||'<tr><td class="muted">no networks found</td></tr>'}
+async function scan(){await post('/api/scan');setTimeout(nets,800)}
+async function use(s,direct){sel=s;if(direct){await post('/api/connect',{ssid:s});setTimeout(wifi,1500);return}$('cs').textContent='Password for '+s;$('pw').value='';$('cf').style.display='block';$('pw').focus()}
+async function conn(){await post('/api/connect',{ssid:sel,pass:$('pw').value});$('pw').value='';$('cf').style.display='none';setTimeout(wifi,1500)}
+async function forget(s){if(confirm('Forget '+s+'?')){await post('/api/forget',{ssid:s});wifi()}}
+async function tog(){await post('/api/wifi',{on:on?0:1});setTimeout(wifi,800)}
+async function mark(){await post('/api/mark');run();if(cur=='map')map()}
+let M=null,mv=0,mz=-1;const ZN=[0.5,1,2,5,10,20,40,80,160];
+function zi(){if(!M||!M.own.ok)return 4;let need=Math.max(...M.maxr);if(mv==2){need=0.3;for(const p of M.track)need=Math.max(need,nm(M.own.lat,M.own.lon,p[0],p[1]));for(const s of M.spots){const d=nm(M.own.lat,M.own.lon,s.lat,s.lon);if(d<200)need=Math.max(need,d)}}for(let i=0;i<ZN.length;i++)if(ZN[i]>=need*1.08)return i;return ZN.length-1}
+function nm(a,b,c,d){const r=Math.PI/180,x=(d-b)*r*Math.cos((a+c)/2*r),y=(c-a)*r;return Math.sqrt(x*x+y*y)*3440.065}
+function cmp8(d){return['N','NE','E','SE','S','SW','W','NW'][Math.floor(((d+22.5)%360+360)%360/45)]}
+function brg(a,b,c,d){const r=Math.PI/180,y=Math.sin((d-b)*r)*Math.cos(c*r),x=Math.cos(a*r)*Math.sin(c*r)-Math.sin(a*r)*Math.cos(c*r)*Math.cos((d-b)*r);return(Math.atan2(y,x)/r+360)%360}
+function drawMap(){const c=$('cv'),g=c.getContext('2d'),W=c.width,H=c.height;g.fillStyle='#060a18';g.fillRect(0,0,W,H);$('mvn').textContent=['cover','heat','track'][mv];
+ if(!M||!M.own.ok){g.fillStyle='#fff';g.font='20px sans-serif';g.fillText('No position yet: the map needs the radio GPS fix',20,60);return}
+ const R=Math.min(W,H)/2-14,cx=W/2,cy=H/2,zr=ZN[mz<0?zi():mz],la=M.own.lat,lo=M.own.lon,k=Math.cos(la*Math.PI/180);
+ const P=(a,b)=>[cx+(b-lo)*60*k/zr*R,cy-(a-la)*60/zr*R],pol=(x,y,d,p)=>[x+Math.sin(d*Math.PI/180)*p,y-Math.cos(d*Math.PI/180)*p];
+ const [ax,ay]=P(M.anchor[0],M.anchor[1]);
+ if(mv==0){g.beginPath();for(let s=0;s<36;s++){const p=Math.min(M.maxr[s],zr*1.06)/zr*R;const a=pol(ax,ay,s*10,p),b=pol(ax,ay,s*10+10,p);if(s==0)g.moveTo(...a);else g.lineTo(...a);g.lineTo(...b)}g.closePath();g.fillStyle='rgba(0,180,190,.25)';g.fill();g.strokeStyle='#0dd';g.lineWidth=2;g.stroke()}
+ if(mv==1){const col=['#183c96','#148caa','#3cc85a','#f0d228','#fa5028'];for(let s=0;s<36;s++)for(let b=0;b<8;b++){const h=M.hits[s][b];if(!h)continue;const r0=b?M.edges[b-1]:0;let r1=b<7?M.edges[b]:Math.max(M.maxr[s],r0+1);if(r0>zr*1.06)continue;r1=Math.min(r1,zr*1.06);g.beginPath();g.arc(ax,ay,r1/zr*R,(s*10-90+0.5)*Math.PI/180,(s*10-80-0.5)*Math.PI/180);g.arc(ax,ay,r0/zr*R,(s*10-80-0.5)*Math.PI/180,(s*10-90+0.5)*Math.PI/180,true);g.closePath();g.fillStyle=col[Math.min(4,Math.floor(Math.log10(h)))];g.fill()}}
+ g.strokeStyle='#3a4e6c';g.lineWidth=1;for(let i=1;i<=4;i++){g.beginPath();g.arc(cx,cy,R*i/4,0,7);g.stroke()}g.fillStyle='#8fa0b8';g.font='13px sans-serif';for(let i=1;i<=4;i++)g.fillText((zr*i/4).toFixed(zr<4?1:0)+' NM',cx+R*i/4*0.71+3,cy-R*i/4*0.71);g.fillText('N',cx-4,cy-R-2);
+ g.strokeStyle='#ff6edc';g.lineWidth=mv==2?3:2;g.beginPath();M.track.forEach((p,i)=>{const q=P(p[0],p[1]);i?g.lineTo(...q):g.moveTo(...q)});g.stroke();
+ if(mv!=1){let far=null;for(const v of M.ships){const [x,y]=P(v[0],v[1]);if((x-cx)**2+(y-cy)**2>(R+6)**2)continue;g.fillStyle=v[2]<120?'#50ff78':v[2]<360?'#0dd':'#5a6e82';g.fillRect(x-2,y-2,5,5);if(v[4]&&(!far||v[3]>far[3]))far=v}
+  if(far&&mv==0){const [x,y]=P(far[0],far[1]);g.strokeStyle='#ff961e';g.beginPath();g.arc(x,y,8,0,7);g.stroke();g.fillStyle='#ff961e';g.fillText((far[6]||far[5])+' '+far[3].toFixed(1)+' NM',x+10,y+4)}}
+ M.spots.forEach(s=>{const [x,y]=P(s.lat,s.lon);g.fillStyle='#ff961e';g.beginPath();g.arc(x,y,6,0,7);g.fill();g.fillStyle='#fff';g.fillText('#'+s.rank,x+8,y-6)});
+ g.fillStyle=M.own.live?'#fff':'#889';g.beginPath();g.moveTo(cx,cy-9);g.lineTo(cx-6,cy+6);g.lineTo(cx+6,cy+6);g.fill();
+ $('mi').textContent=`R ${zr} NM${mz<0?' (auto)':''} · best ${Math.max(...M.maxr).toFixed(1)} NM · ${M.maxr.filter(x=>x>0).length}/36 sectors · ${M.ships.length} ships shown · track ${M.km.toFixed(1)} km${M.own.live?'':' · NO FIX (last position)'}`}
+async function map(){M=await J('/api/map');drawMap();
+ const c=M.cur;$('cur').textContent=c.active?`now: ${c.kind} ${c.minutes} min, ${c.ships} ships, ${c.maxnm.toFixed(1)} NM, ${c.mpm.toFixed(0)}/min`:'now: moving';
+ $('spots').innerHTML='<tr><th>#</th><th>Where</th><th>Best</th><th>Ships 15 min</th><th>Msgs/min</th><th>Visits</th><th>Last</th></tr>'+M.spots.map(s=>`<tr><td>${s.rank}</td><td>${M.own.ok?nm(M.own.lat,M.own.lon,s.lat,s.lon).toFixed(1)+' NM '+cmp8(brg(M.own.lat,M.own.lon,s.lat,s.lon)):''} <span class="muted">${s.lat.toFixed(4)}, ${s.lon.toFixed(4)}</span></td><td>${(s.best).toFixed(1)} NM</td><td>${s.ships15} <span class="muted">(${s.ships})</span></td><td>${s.mpm}</td><td>${s.visits} &middot; ${s.minutes} min</td><td class="muted">${esc(s.last)}</td></tr>`).join('');
+ const f=await J('/api/files');$('gpx').textContent=M.gpx.on?`recording ${M.gpx.file||'(waiting for fix + clock)'} · ${M.gpx.points} points this run${M.gpx.repairs?' · repaired '+M.gpx.repairs:''}`:'GPX recording is off (MORE > GPX)';
+ $('trk').innerHTML=f.tracks.sort((a,b)=>a.name<b.name?1:-1).map(t=>`<tr><td>${esc(t.name)}</td><td>${(t.size/1024).toFixed(1)} KB</td><td><a class="b" href="/file?name=tracks/${encodeURIComponent(t.name)}">Download</a></td></tr>`).join('')||'<tr><td class="muted">no tracks yet</td></tr>'}
+async function ping(){const j=await J('/api/ping');const p=j.pet;
+ $('pet2').innerHTML=`<b style="font-size:1.3em">${esc(p.name)}</b> the ${esc(p.stage)} &middot; Lv ${p.level} &middot; outfit: ${esc(j.outfit)} &middot; <i>${esc(p.mood)}</i><br><span class="muted">trip ${j.trip.n}: ${j.trip.hours.toFixed(1)} h, ${j.trip.km.toFixed(1)} km, ${j.trip.ships} ships, best ${j.trip.best.toFixed(1)} NM, ${j.trip.spots} spots, ${j.trip.areas} new areas &middot; lifetime ${j.areas} areas, ${j.km.toFixed(0)} km, ${j.games} games (best catch ${j.best_catch}, streak ${j.best_streak})</span>`;
+ $('bn').textContent=`${j.badges.filter(b=>b.got).length} / ${j.badges.length}`;
+ $('bdg').innerHTML=j.badges.map(b=>`<tr><td>${b.got?'&#127941;':'&#9675;'}</td><td style="color:${b.got?'#fc4':'#789'}">${esc(b.name)}</td><td class="muted">${esc(b.how)}</td><td class="muted">${esc(b.when)}</td></tr>`).join('');
+ const t=await (await fetch('/api/diary')).text();const L=t.split(/\r?\n/).filter(l=>/^\d/.test(l)).reverse();
+ $('dia').innerHTML='<tr><th>Trip</th><th>Start</th><th>Hours</th><th>km</th><th>Ships</th><th>Best NM</th><th>Spots</th><th>Badges</th></tr>'+(L.map(l=>{const f=l.split(',');return`<tr><td>${esc(f[0])}</td><td>${esc(f[1])}</td><td>${esc(f[3])}</td><td>${esc(f[4])}</td><td>${esc(f[6])}</td><td>${esc(f[8])} <span class="muted">${esc(f[10])}</span></td><td>${esc(f[11])}</td><td class="muted">${esc(f[14].replace(/\+/g,', '))}</td></tr>`}).join('')||'<tr><td class="muted" colspan="8">no finished trips yet (a trip ends at power-off)</td></tr>')}
+function refresh(){run();if(cur=='ships')ships();if(cur=='map')map();if(cur=='ping')ping();if(cur=='logs')logs();if(cur=='wifi'){wifi();nets()}}
+tab('run');setInterval(()=>{run();if(cur=='ships')ships();if(cur=='map')map();if(cur=='ping')ping();if(cur=='wifi')wifi();if(cur=='logs')logs()},4000);
+</script></body></html>
