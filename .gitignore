@@ -1,0 +1,27 @@
+# Secrets and local config
+secrets.h
+*.local.h
+.env
+
+# Build output
+build/
+*.bin
+*.elf
+*.hex
+*.map
+*.o
+*.a
+
+# Logs / captured data
+*.log
+ais_*.txt
+*.gpx
+spots.csv
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+.DS_Store
+__pycache__/
