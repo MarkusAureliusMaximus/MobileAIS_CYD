@@ -21,10 +21,12 @@ It reads an AIS radio's RS-232 NMEA stream, writes every raw line to a microSD c
 
 Web page (`/ping`):
 
-| | | |
-|---|---|---|
-| ![PING web page, live](docs/screenshots/web_ping_live_board.svg) | ![NEAREST? game](docs/screenshots/web_nearest.svg) | ![Outfit picker](docs/screenshots/web_outfits.svg) |
-| PING and the CATCH game | NEAREST? game | Outfit picker |
+| | |
+|---|---|
+| ![PING web page, CATCH start](docs/screenshots/web_ping_live_board.svg) | ![CATCH mid-game](docs/screenshots/web_catch_playing.svg) |
+| PING and the CATCH start screen | CATCH mid-game |
+| ![NEAREST? game](docs/screenshots/web_nearest.svg) | ![Outfit picker](docs/screenshots/web_outfits.svg) |
+| NEAREST? game | Outfit picker |
 
 The board-screen images are rendered on a PC from this firmware's own UI code, fed with logged data. The Wi-Fi names and file lists in them are made up, and the map and ship names come from a synthetic drive. They show the real layout, not real survey results. (The images are stored as SVG files wrapping a PNG, so they render in the README.)
 
@@ -80,12 +82,21 @@ arduino-cli upload  --fqbn esp32:esp32:esp32:PartitionScheme=huge_app -p <port> 
 
 First boot runs touch calibration: tap the arrow tips. To redo it, hold **BOOT** while powering on, or use MORE > SETTINGS > CAL TOUCH. The serial monitor at 115200 prints a status line every 15 s.
 
-The web pages (`MobileAIS_CYD/web/*.html`) are gzipped into `web_assets.h`. The generator script (`gen_web_assets.py`) isn't in this repo, so edit `web_assets.h` only by regenerating it from the HTML.
+## Regenerating the web pages in flash
+
+The dashboard and PING page live in `MobileAIS_CYD/web/index.html` and `MobileAIS_CYD/web/ping.html`. After you edit either file, rebuild the gzipped arrays that the firmware serves:
+
+```
+python3 tools/gen_web_assets.py
+```
+
+Run that from the repository root. The script reads those two HTML files and overwrites `MobileAIS_CYD/web_assets.h`. Don't edit `web_assets.h` by hand. Python 3 is enough; no extra packages are needed.
 
 ## Repository layout
 
 ```
 MobileAIS_CYD/     Arduino sketch (firmware v0.7.3) and web page sources
+tools/             gen_web_assets.py (rebuilds MobileAIS_CYD/web_assets.h)
 docs/              developer notes (full original README) and screenshots
 LICENSE            MIT
 ```
